@@ -1,0 +1,67 @@
+name: Build Field Day from Dodgy
+
+# Field Day is Dodgy's field program, built from Dodgy's own code (github.com/SewMischief/Dodgy, `npm run build:field`)
+# so the two always stay in step. It's published at https://sewmischief.github.io/fieldday/.
+# Every hour it checks Dodgy for changes and rebuilds only when Dodgy's main has moved on.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - id: check
+        name: Has Dodgy changed since the last build?
+        run: |
+          now=$(git ls-remote https://github.com/SewMischief/Dodgy.git refs/heads/main | cut -f1)
+          live=$(curl -fsS https://sewmischief.github.io/fieldday/version.txt || true)
+          echo "Dodgy main: $now  Field Day built from: ${live:-nothing yet}"
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$now" = "$live" ]; then echo "changed=no" >> "$GITHUB_OUTPUT"; else echo "changed=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "sha=$now" >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.changed == 'yes'
+        uses: actions/checkout@v4
+        with:
+          repository: SewMischief/Dodgy
+          ref: ${{ steps.check.outputs.sha }}
+      - if: steps.check.outputs.changed == 'yes'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.changed == 'yes'
+        run: npm ci
+      - if: steps.check.outputs.changed == 'yes'
+        run: npm run build:field
+      - if: steps.check.outputs.changed == 'yes'
+        run: echo "${{ steps.check.outputs.sha }}" > dist-field/version.txt
+      - if: steps.check.outputs.changed == 'yes'
+        uses: actions/configure-pages@v5
+      - if: steps.check.outputs.changed == 'yes'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-field
+  deploy:
+    needs: build
+    if: needs.build.outputs.changed == 'yes'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
