@@ -29,7 +29,8 @@ jobs:
         name: Has Dodgy changed since the last build?
         run: |
           now=$(git ls-remote https://github.com/SewMischief/Dodgy.git refs/heads/main | cut -f1)
-          live=$(curl -fsS https://sewmischief.github.io/fieldday/version.txt || true)
+          # -L, since this address forwards to sewmischief.com. Without it, this read the "moved" page and rebuilt every hour.
+          live=$(curl -fsSL https://sewmischief.github.io/fieldday/version.txt || true)
           echo "Dodgy main: $now  Field Day built from: ${live:-nothing yet}"
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$now" = "$live" ]; then echo "changed=no" >> "$GITHUB_OUTPUT"; else echo "changed=yes" >> "$GITHUB_OUTPUT"; fi
           echo "sha=$now" >> "$GITHUB_OUTPUT"
